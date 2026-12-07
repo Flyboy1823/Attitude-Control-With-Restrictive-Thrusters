@@ -4,7 +4,7 @@ clear; clc;
 close all
 
 %% Simulate Uncertainty?
-sim=1;
+sim=0;
 MC = 10;
 sim_ic = true;                   %change initial conditions each mc run?
 close_to_target = false;
@@ -72,8 +72,8 @@ for mc=1:MC
     thruster_groups = { [1 2], [3 4], [1 2 3 4], [5]};
     current_group = 3;  % start with center thruster when moving for impulse
         
-    % THRUSTER TIMING
-    t_min_on  = 0.2;
+    % THRUSTER TIMING [sec]
+    t_min_on  = 0.05;
     t_max_on  = 1.0;
     t_min_off = 5.0;
     
@@ -101,7 +101,7 @@ for mc=1:MC
     Pointing_Vector = [0; 0; -1];      % Front of Spacecraft direction (in body refrence frame)
     
     % Target Impulse
-    Target_Impulse_Inertial_0 = [0; 0; -15];   % Total Impulse Vector to Add
+    Target_Impulse_Inertial_0 = [0; 0; -15];   % Total Impulse Vector in Inertial Refrence Frame
     Target_Impulse_Inertial = Target_Impulse_Inertial_0;
     Target_Impulse_Body_q = quatMultiply(quatMultiply(q_bi, [0; Target_Impulse_Inertial]), quatConj(q_bi));
     Target_Impulse_Body_v = Target_Impulse_Body_q(2:end);
@@ -142,6 +142,7 @@ for mc=1:MC
     current_impulse_added_body = zeros(3,1);   % total impulse vector
     total_impulse_accumulated_per_thruster = zeros(5,1);   % per-thruster impulse magnitudes
     log_mode = 0;
+    log_theta=[];
     
     %% Control Paramaters
     Kp = .2;   % proportional gain on angle error
@@ -150,15 +151,19 @@ for mc=1:MC
     % Deadband for mitigating cascading thrusters
     deadband = t_min_on * max(max_torque(1:2));  % only X/Y axes
     I_diag=diag(I);
+    % omega_min= t_min_on * max_torque' ./ I_diag;
     omega_min= t_min_on * max_torque' ./ I_diag;
-    theta_min = 0.5*(t_min_on^2) * max_torque' + [.2; .2; .2]*t_min_on;
+    % theta_min = 0.5*(t_min_on^2) * max_torque' + [.2; .2; .2]*t_min_on;
+    theta_min = 0.5*(t_min_on^2) * max_torque'; 
 
     omega_upper_bound = 2.5*omega_min;
     omega_lower_bound = omega_min;
-    theta_upper_bound = 5*theta_min;
-    theta_lower_bound = 2.5*theta_min;
+    theta_upper_bound = 25*theta_min;
+    theta_lower_bound = 20*theta_min;
 
     theta_lower_bound_flag=0;
+
+    omega_lower_lower_bound = omega_min/10;
     
     %% Simulation Loop 
     while (t < tf  && total_thrust_target_reached_time < 6)
@@ -198,7 +203,7 @@ for mc=1:MC
                 theta_bound=theta_lower_bound;
             end
             
-            % If within bound and not out of fuel
+            % If not within bound and not out of fuel
             if (abs(theta) > max(theta_bound(1:2)))  && (sum(abs(impulse_accumulated_inertial_v)) < sum(abs(Target_Impulse_Inertial)))             
                 
                 log_mode(end+1) = 2;
@@ -229,7 +234,8 @@ for mc=1:MC
                 if (sum(abs(impulse_accumulated_inertial_v)) < sum(abs(Target_Impulse_Inertial)))
                     
                     % Impulse Controller+Mapper+Scheduler
-                    [thruster_state, current_group] = Impulse_Schedueler(thruster_state, thruster_on_time, thruster_off_time, t_min_on, t_max_on, t_min_off, current_group, thruster_groups);
+                    [thruster_state, current_group] = Impulse_Schedueler(thruster_state, thruster_on_time, thruster_off_time, t_min_on, t_max_on, t_min_off, current_group, thruster_groups, angular_velocity);
+                    [thruster_state, current_group] = Impulse_Schedueler2(thruster_state, thruster_on_time, thruster_off_time, t_min_on, t_max_on, t_min_off, current_group, thruster_groups, angular_velocity, omega_lower_lower_bound);
              
                 else % If we reached the the total impulse we want
 
@@ -313,6 +319,7 @@ for mc=1:MC
         log_eul(:,end+1) = rad2deg([eul1, eul2, eul3])';
         log_x_i(:, end+1) = x_i;
         log_y_i(:, end+1) = y_i;
+        log_theta(:, end+1) = theta;
         
 
         % Update thruster times
@@ -333,6 +340,7 @@ for mc=1:MC
         t = t + dt;
     end
 
+    MC_results(mc).theta                  = log_theta;
     MC_results(mc).omega                  = log_w;
     MC_results(mc).quat_rot           = log_quat_rot;
     MC_results(mc).quat_ib            = log_q_ib;
@@ -458,7 +466,9 @@ for mc = 1:MC
     plot(t, mode(2:end));
 end
 xlabel('Time (s)');
-ylabel('1. Angular Velocity   2. Attitude   3. Impulse');
+yticks(1:4)
+yticklabels({'Angular Velocity Corrections', 'Attitude Corrections', 'Impulse Correctiosn', 'Complete'})
+ylabel('Operating Mode')
 title('Mode');
 axis tight
 grid on;
@@ -501,7 +511,7 @@ axis tight;
 title('Body -Z Projection in Inertial XY (color = time)');
 
 
-% Accumulated impulse in inertial refrence frame
+% ---- Accumulated impulse in inertial refrence frame
 figure;
 ax = {'X','Y','Z'};
 for thr = 1:3
@@ -517,6 +527,91 @@ for thr = 1:3
 end
 sgtitle('Accumulated Impulse In Inertial Refrence Frame [Ns]');
 
+
+
+% ---- Angle Error
+figure; hold on;
+for mc = 1:MC
+    t = MC_results(mc).t;
+    theta_his = rad2deg(MC_results(mc).theta);
+    plot(t, theta_his);
+end
+xlabel('Time (s)');
+ylabel('Error Angle Between Desired Vector and Boresight Vector [deg]');
+title('Angle Error');
+axis tight
+grid on;
+
+
+% %% TVC Launcher MC Animation with Slider Selection
+% % Assumes:
+% %   MC_results(mc).x_i
+% %   MC_results(mc).y_i
+% %   MC_results(mc).t
+% %   MC = number of Monte Carlo runs
+% 
+% fig = uifigure('Name','MC Animation Selector','Position',[100 100 700 600]);
+% ax  = uiaxes(fig,'Position',[50 100 600 450]);
+% hold(ax,'on');
+% 
+% grid(ax,'on');
+% axis(ax,'equal');
+% xlabel(ax,'Inertial X');
+% ylabel(ax,'Inertial Y');
+% title(ax,'Moving Blue Dot Along Trajectory');
+% 
+% hDot   = plot(ax, NaN, NaN, 'bo', 'MarkerFaceColor','b', 'MarkerSize',8);
+% hTrail = plot(ax, NaN, NaN, 'b-', 'LineWidth',1, 'Color',[0 0 1 0.3]);  % faded trail
+% 
+% uilabel(fig, 'Text','Select MC Case:', 'Position',[50 50 120 22]);
+% dd = uidropdown(fig, ...
+%     'Position',[180 50 120 22], ...
+%     'Items', string(1:MC), ...
+%     'Value', "1", ...
+%     'ValueChangedFcn', @(src,evt) mcChanged(str2double(src.Value)));
+% 
+% draw_rate = 5;  % adjust for speed
+% stopFlag = false;
+% 
+% animateMC(1, MC_results, draw_rate);
+% 
+% function mcChanged(mc)
+%     % Stop current animation
+%     stopFlag = true; %#ok<NASGU>
+%     pause(0.01);
+%     stopFlag = false; %#ok<NASGU>
+% 
+%     % Animate selected MC
+%     animateMC(mc);
+% end
+% 
+% function animateMC(mc, MC_results, draw_rate)
+%     stopFlag = false;
+% 
+%     x = MC_results(mc).x_i;
+%     y = MC_results(mc).y_i;
+%     t = MC_results(mc).t;
+% 
+%     % Set axes limits nicely
+%     ax.XLim = [min(x)-0.1, max(x)+0.1];
+%     ax.YLim = [min(y)-0.1, max(y)+0.1];
+% 
+%     for k = 1:draw_rate:length(t)
+%         if stopFlag
+%             return
+%         end
+% 
+%         % Update moving dot
+%         hDot.XData = x(k);
+%         hDot.YData = y(k);
+% 
+%         % Update trail
+%         hTrail.XData = x(1:k);
+%         hTrail.YData = y(1:k);
+% 
+%         drawnow;
+%     end
+% end
 
 %% FUNCTIONS
 function S = skew(v)
@@ -580,5 +675,4 @@ function qp = quatMultiply(q1, q2)
     v = w1*v2 + w2*v1 + cross(v1,v2);
     qp = [w; v];
 end
-
 
