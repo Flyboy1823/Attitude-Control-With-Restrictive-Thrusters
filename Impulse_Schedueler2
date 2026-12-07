@@ -1,0 +1,72 @@
+function [new_thruster_state, current_group] = Impulse_Schedueler2(thruster_state, thruster_on_time, thruster_off_time, t_min_on, t_max_on, t_min_off, current_group, groups, angular_velocity, omega_lower_lower_bound)
+
+new_thruster_state = thruster_state;
+
+if current_group == 1
+    if sign(angular_velocity(2))>0
+        if abs(angular_velocity(2))>omega_lower_lower_bound(2)
+            if thruster_on_time(1)>t_min_on
+                new_thruster_state(1) =0;
+            end
+        end
+    elseif sign(angular_velocity(2))<0
+        if abs(angular_velocity(2))>omega_lower_lower_bound(2)
+            if thruster_on_time(2)>t_min_on
+                new_thruster_state(2) =0;
+            end
+        end
+    end
+end
+
+if current_group == 2
+    if sign(angular_velocity(1))>0
+        if abs(angular_velocity(1))>omega_lower_lower_bound(1)
+            if thruster_on_time(4)>t_min_on
+                new_thruster_state(4) =0;
+            end
+        end
+    elseif sign(angular_velocity(1))<0
+        if abs(angular_velocity(1))>omega_lower_lower_bound(1)
+            if thruster_on_time(3)>t_min_on
+                new_thruster_state(3) =0;
+            end
+        end
+    end
+end
+
+if current_group == 3
+
+    if sign(angular_velocity(2))>0
+        if abs(angular_velocity(2))>omega_lower_lower_bound(2)
+            if thruster_on_time(1)>t_min_on
+                new_thruster_state(1) =0;
+            end
+        end
+    elseif sign(angular_velocity(2))<0
+        if abs(angular_velocity(2))>omega_lower_lower_bound(2)
+            if thruster_on_time(2)>t_min_on
+                new_thruster_state(2) =0;
+            end
+        end
+    end
+
+    
+    if sign(angular_velocity(1))>0
+        if abs(angular_velocity(1))>omega_lower_lower_bound(1)
+            if thruster_on_time(4)>t_min_on
+                new_thruster_state(4) =0;
+            end
+        end
+    elseif sign(angular_velocity(1))<0
+        if abs(angular_velocity(1))>omega_lower_lower_bound(1)
+            if thruster_on_time(3)>t_min_on
+                new_thruster_state(3) =0;
+            end
+        end
+    end
+end
+
+
+
+
+end
